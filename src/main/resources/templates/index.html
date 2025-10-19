@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Post Management System</title>
+    <!-- 引入 Element Plus 样式 -->
+    <link rel="stylesheet" href="https://unpkg.com/element-plus/dist/index.css">
+    <!-- 引入 Vue 3 -->
+    <script th:src="@{/webjars/vue/3.4.15/dist/vue.global.js}"></script>
+    <!-- 引入 Element Plus -->
+    <script src="https://unpkg.com/element-plus"></script>
+    <!-- 引入 Axios -->
+    <script th:src="@{/webjars/axios/1.6.7/dist/axios.min.js}"></script>
+    <script src="https://unpkg.com/dayjs@1.11.10/dayjs.min.js"></script>
+    <style>
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .search-section {
+            margin-top: 10px;
+            margin-bottom: 10px;
+            padding: 10px;
+            background-color: #f5f7fa;
+            border-radius: 4px;
+        }
+
+        .error-message {
+            color: red;
+            font-size: small;
+        }
+    </style>
+</head>
+<body>
+<div id="app" class="container">
+
+    <el-card>
+        <template #header>
+            <div style="align-items: center;justify-content: center;display: flex;">
+                <h2>Post Management System</h2>
+            </div>
+        </template>
+        <!-- 搜索条件区域 -->
+        <div class="search-section">
+            <el-form :inline="true" :model="searchForm">
+                <el-form-item label="开始时间" prop="startTime">
+                    <el-date-picker
+                            v-model="searchForm.startTime"
+                            type="datetime"
+                            placeholder="选择开始时间"
+                            format="YYYY-MM-DD HH:mm"
+                            value-format="YYYY-MM-DD HH:mm"
+                    />
+                </el-form-item>
+                <el-form-item label="结束时间" prop="endTime">
+                    <el-date-picker
+                            v-model="searchForm.endTime"
+                            type="datetime"
+                            placeholder="选择结束时间"
+                            format="YYYY-MM-DD HH:mm"
+                            value-format="YYYY-MM-DD HH:mm"
+                    />
+                </el-form-item>
+                <el-form-item label="关键词">
+                    <el-input v-model="searchForm.keyword" placeholder="请输入关键词"></el-input>
+                </el-form-item>
+                <el-form-item>
+                    <el-button type="primary" @click="handleSearch">搜索</el-button>
+                </el-form-item>
+                <div v-if="errorMessage" class="error-message">{{ errorMessage }}</div>
+            </el-form>
+        </div>
+
+        <div v-if="showDetail" style="margin: 10px">
+            查询成功！共有 {{ count }} 条帖子
+        </div>
+        <!-- 帖子列表 -->
+        <el-table v-show="showDetail" :data="posts" style="width: 100%;height: 550px;overflow-y: auto;">
+            <el-table-column prop="id" label="ID" width="80"></el-table-column>
+            <el-table-column prop="title" label="标题" width="120">
+                <template #default="{row}">
+                    <div v-html="row.title"></div>
+                </template>
+            </el-table-column>
+            <!-- 使用 scoped slot 处理 HTML 内容 -->
+            <el-table-column prop="body" label="内容" >
+                <template #default="{row}">
+                    <div v-html="decodeHtml(row.body)" style="font-size: 12px;"></div>
+                </template>
+            </el-table-column>
+            <el-table-column prop="creationDate" label="创建时间" width="200"></el-table-column>
+        </el-table>
+    </el-card>
+</div>
+
+<script type="module">
+    const { createApp, ref, reactive, nextTick } = Vue;
+    const { ElMessage } = ElementPlus;
+    const dayjs = window.dayjs;
+
+    createApp({
+        setup() {
+            const showDetail = ref(false)
+            const posts = ref([])
+            const count = ref()
+
+            const searchForm = reactive({
+                startTime: '',
+                endTime: '',
+                keyword: ''
+            })
+
+            const errorMessage = ref('');
+
+            const handleSearch = () => {
+                const startTime = searchForm.startTime ? dayjs(searchForm.startTime).format('YYYY-MM-DD HH:mm') : null;
+                const endTime = searchForm.endTime ? dayjs(searchForm.endTime).format('YYYY-MM-DD HH:mm') : null;
+
+                if (startTime && endTime && startTime >= endTime) {
+                    errorMessage.value = '开始时间必须小于结束时间';
+                    showDetail.value = false;
+                    return;
+                }
+
+                errorMessage.value = '';
+                countPosts();
+                searchPosts();
+            };
+
+            // 创建一个通用的 HTML 解码方法
+            const decodeHtml = (html) => {
+                const temp = document.createElement('div')
+                temp.innerHTML = html
+                return temp.innerHTML
+            }
+
+            const highlightKeyword = (text, keyword) => {
+                if (!text || !keyword) return text;
+
+                // 转义特殊字符，避免正则注入攻击
+                const escapedKeyword = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const regex = new RegExp(`(${escapedKeyword})`, 'gi');
+
+                return text.replace(regex, '<span style="color: green; font-weight: bold;">$1</span>');
+            };
+
+            const searchPosts = async () => {
+                try {
+                    const params = {};
+                    if (searchForm.startTime) params.startTime = searchForm.startTime;
+                    if (searchForm.endTime) params.endTime = searchForm.endTime;
+                    if (searchForm.keyword) params.keyword = searchForm.keyword;
+
+                    console.log("params",params)
+
+                    const response = await axios.get('/api/posts/search', { params });
+
+                    // 确保数据是数组且包含必要字段
+                    posts.value = response.data.map(item => ({
+                        id: item.id,
+                        title: highlightKeyword(item.title, searchForm.keyword),
+                        body: highlightKeyword(item.body, searchForm.keyword),
+                        // 如果后端返回的是其他日期字段，如 createTime，这里需要映射
+                        creationDate: item.creationDate
+                    }));
+
+                    // 强制更新视图
+                    await nextTick();
+                    showDetail.value = true;
+
+                    console.log("处理后的数据:", posts.value);
+                } catch (error) {
+                    ElMessage.error('搜索帖子失败');
+                    console.error('Error searching posts:', error);
+                }
+            };
+
+            const countPosts = async () => {
+                try {
+                    const params = {};
+                    if (searchForm.startTime) params.startTime = searchForm.startTime;
+                    if (searchForm.endTime) params.endTime = searchForm.endTime;
+                    if (searchForm.keyword) params.keyword = searchForm.keyword;
+
+                    console.log("params",params)
+
+                    const response = await axios.get('/api/posts/count', { params });
+
+                    // 确保数据是数组且包含必要字段
+                    count.value = response.data;
+
+                    console.log("count:",count.value)
+
+                    // 强制更新视图
+                    await nextTick();
+                    showDetail.value = true;
+
+                    console.log("处理后的数据:", posts.value);
+                } catch (error) {
+                    ElMessage.error('搜索帖子失败');
+                    console.error('Error searching posts:', error);
+                }
+            };
+
+            return {
+                searchForm,
+                errorMessage,
+                posts,
+                count,
+                countPosts,
+                showDetail,
+                handleSearch,
+                searchPosts,
+                decodeHtml,
+                highlightKeyword
+            };
+        }
+    }).use(ElementPlus).mount('#app')
+</script>
+</body>
+</html> 
